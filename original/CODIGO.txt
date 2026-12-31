@@ -1,0 +1,369 @@
+# ============================================
+# PROYECTO FINAL - ANALISIS DE DATOS CON PYTHON
+# Tema: Analisis del INPC y sus componentes
+# ============================================
+
+# =====================
+# 1. LIBRERIAS
+# =====================
+import warnings
+warnings.filterwarnings("ignore")
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import r2_score, accuracy_score, confusion_matrix, classification_report
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+# Para treemap
+# Si no lo tienes instalado:
+# pip install squarify
+#import sys
+#!{sys.executable} -m pip install squarify
+import squarify
+# Estilo general
+sns.set_theme(style="whitegrid", palette="deep")
+plt.rcParams["figure.figsize"] = (12, 6)
+
+# =====================
+# 2. CARGA DEL ARCHIVO CON PANDAS
+# =====================
+ruta = "datos.csv"
+
+# Se leen las filas útiles del archivo
+# skiprows puede ajustarse si tu archivo cambia de estructura
+df = pd.read_csv(ruta, skiprows=12, header=None, encoding="latin1")
+
+# Revisar dimensiones iniciales
+print("Dimensiones iniciales:", df.shape)
+print(df.head())
+# =====================
+# 3. LIMPIEZA Y RENOMBRE DE COLUMNAS
+# =====================
+# Conservamos solo las primeras 17 columnas útiles
+df = df.iloc[:, :17].copy()
+
+columnas = [
+    "Fecha", "INPC", "Subyacente", "Mercancias", "Alimentos_bebidas_tabaco",
+    "Mercancias_no_alimenticias", "Servicios", "Vivienda", "Educacion",
+    "Otros_servicios", "No_subyacente", "Agropecuarios", "Frutas_verduras",
+    "Pecuarios", "Energeticos_y_tarifas", "Energeticos",
+    "Tarifas_gobierno"
+]
+
+df.columns = columnas
+
+# Eliminar filas completamente vacías
+df = df.dropna(how="all")
+
+# Eliminar filas donde no exista fecha válida
+df = df[df["Fecha"].notna()].copy()
+df["Fecha"] = df["Fecha"].astype(str).str.strip()
+
+# Quitar posibles filas de notas, subtítulos o textos raros
+# Conservamos solo filas con formato tipo: Ene 2018, Feb 2020, etc.
+df = df[df["Fecha"].str.match(r"^[A-Za-zÁÉÍÓÚáéíóú]{3}\s+\d{4}$", na=False)].copy()
+
+# Convertir variables numéricas
+for col in df.columns[1:]:
+    df[col] = pd.to_numeric(df[col], errors="coerce")
+
+# Reiniciar índice
+df = df.reset_index(drop=True)
+
+print("\nDimensiones después de limpieza inicial:", df.shape)
+print(df.head())
+# =====================
+# 4. CREACION DE FECHAS
+# =====================
+meses = {
+    "Ene": 1, "Feb": 2, "Mar": 3, "Abr": 4, "May": 5, "Jun": 6,
+    "Jul": 7, "Ago": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dic": 12
+}
+
+df["mes_str"] = df["Fecha"].str[:3]
+df["anio"] = df["Fecha"].str[-4:].astype(int)
+df["mes"] = df["mes_str"].map(meses)
+
+df["fecha"] = pd.to_datetime(
+    dict(year=df["anio"], month=df["mes"], day=1),
+    errors="coerce"
+)
+
+# Eliminar filas donde la fecha no pudo construirse
+df = df[df["fecha"].notna()].copy()
+
+# Ordenar
+df = df.sort_values("fecha").reset_index(drop=True)
+
+print("\nTipos de datos:")
+print(df.dtypes)
+
+print("\nValores nulos:")
+print(df.isna().sum())
+
+# =====================
+# 5. VARIABLES DERIVADAS
+# =====================
+series_mensuales = [
+    "INPC", "Subyacente", "Mercancias", "Servicios",
+    "No_subyacente", "Agropecuarios", "Energeticos"
+]
+
+for col in series_mensuales:
+    df[f"{col}_var_mensual"] = df[col].pct_change() * 100
+
+series_anuales = ["INPC", "Subyacente", "No_subyacente", "Servicios", "Energeticos"]
+for col in series_anuales:
+    df[f"{col}_var_anual"] = df[col].pct_change(12) * 100
+
+# Variable binaria: inflación alta si supera la mediana
+umbral = df["INPC_var_mensual"].median(skipna=True)
+df["inflacion_alta"] = (df["INPC_var_mensual"] > umbral).astype(int)
+
+print("\nUmbral de inflacion alta:", round(umbral, 4))
+
+# =====================
+# 6. DESCRIPCION GENERAL
+# =====================
+print("\nEstadísticos descriptivos:")
+print(df.describe().T)
+
+# =====================
+# 7. MATRIZ DE CORRELACION
+# =====================
+cols_corr = [
+    "INPC", "Subyacente", "Mercancias", "Servicios",
+    "No_subyacente", "Agropecuarios", "Energeticos"
+]
+
+corr = df[cols_corr].corr()
+
+plt.figure(figsize=(10, 7))
+sns.heatmap(corr, annot=True, cmap="coolwarm", fmt=".2f")
+plt.title("Matriz de correlación")
+plt.show()
+
+# =====================
+# 8. PAIRPLOT
+# =====================
+sns.pairplot(df[cols_corr].dropna())
+plt.suptitle("Pairplot de variables principales", y=1.02)
+plt.show()
+
+# =====================
+# 9. SERIES DE TIEMPO
+# =====================
+plt.figure(figsize=(14, 6))
+plt.plot(df["fecha"], df["INPC"], label="INPC")
+plt.plot(df["fecha"], df["Subyacente"], label="Subyacente")
+plt.plot(df["fecha"], df["No_subyacente"], label="No subyacente")
+plt.title("Evolución del INPC y componentes")
+plt.xlabel("Fecha")
+plt.ylabel("Índice")
+plt.legend()
+plt.show()
+# =====================
+# 10. MEDIDAS DE LOCACION Y DISPERSION
+# =====================
+resumen = df[cols_corr].agg(["mean", "median", "std", "min", "max"]).T
+print("\nMedidas de locación y dispersión:")
+print(resumen)
+# =====================
+# 11. DETECCION DE OUTLIERS
+# =====================
+def detectar_outliers_iqr(serie):
+    q1 = serie.quantile(0.25)
+    q3 = serie.quantile(0.75)
+    iqr = q3 - q1
+    li = q1 - 1.5 * iqr
+    ls = q3 + 1.5 * iqr
+    mask = (serie < li) | (serie > ls)
+    return mask, li, ls
+
+columnas_outliers = [
+    "INPC_var_mensual", "Subyacente_var_mensual", "No_subyacente_var_mensual",
+    "Agropecuarios_var_mensual", "Energeticos_var_mensual"
+]
+
+for col in columnas_outliers:
+    serie = df[col].dropna()
+    mask, li, ls = detectar_outliers_iqr(serie)
+    print(f"\n{col}")
+    print("Límite inferior:", round(li, 4))
+    print("Límite superior:", round(ls, 4))
+    print("Cantidad de outliers:", mask.sum())
+
+plt.figure(figsize=(12, 5))
+sns.boxplot(data=df[["INPC_var_mensual", "Subyacente_var_mensual", "No_subyacente_var_mensual"]])
+plt.title("Boxplot de variaciones mensuales")
+plt.show()
+# =====================
+# 12. SCATTERPLOTS
+# =====================
+plt.figure(figsize=(8, 6))
+sns.scatterplot(data=df, x="Subyacente", y="INPC", hue="anio", palette="viridis")
+plt.title("Scatterplot: Subyacente vs INPC")
+plt.show()
+
+plt.figure(figsize=(8, 6))
+sns.scatterplot(data=df, x="Energeticos", y="No_subyacente", hue="anio", palette="coolwarm")
+plt.title("Scatterplot: Energéticos vs No subyacente")
+plt.show()
+# =====================
+# 13. HEXBIN
+# =====================
+plt.figure(figsize=(8, 6))
+plt.hexbin(df["Energeticos"], df["No_subyacente"], gridsize=20, cmap="Blues")
+plt.colorbar(label="Densidad")
+plt.xlabel("Energéticos")
+plt.ylabel("No subyacente")
+plt.title("Hexbin: Energéticos vs No subyacente")
+plt.show()
+# =====================
+# 14. TREEMAP
+# =====================
+ultimo = df.iloc[-1]
+
+labels = [
+    "Subyacente", "No subyacente", "Mercancías",
+    "Servicios", "Agropecuarios", "Energéticos y tarifas"
+]
+
+sizes = [
+    ultimo["Subyacente"],
+    ultimo["No_subyacente"],
+    ultimo["Mercancias"],
+    ultimo["Servicios"],
+    ultimo["Agropecuarios"],
+    ultimo["Energeticos_y_tarifas"]
+]
+
+plt.figure(figsize=(12, 6))
+squarify.plot(sizes=sizes, label=labels, alpha=0.8)
+plt.title("Treemap de componentes al cierre del periodo")
+plt.axis("off")
+plt.show()
+# =====================
+# 15. BARRAS APILADAS
+# =====================
+promedio_anual = df.groupby("anio")[["Subyacente_var_mensual", "No_subyacente_var_mensual"]].mean()
+
+promedio_anual.plot(kind="bar", stacked=True, figsize=(12, 6))
+plt.title("Promedio anual de variación mensual: Subyacente vs No subyacente")
+plt.xlabel("Año")
+plt.ylabel("Variación promedio mensual (%)")
+plt.legend(["Subyacente", "No subyacente"])
+plt.xticks(rotation=45)
+plt.show()
+# =====================
+# 16. MODELOS DE REGRESION LINEAL
+# =====================
+def regresion_lineal(df, x_col, y_col):
+    temp = df[[x_col, y_col]].dropna()
+    X = temp[[x_col]]
+    y = temp[y_col]
+
+    modelo = LinearRegression()
+    modelo.fit(X, y)
+    pred = modelo.predict(X)
+    r2 = r2_score(y, pred)
+
+    print(f"\nModelo: {y_col} ~ {x_col}")
+    print("Intercepto:", modelo.intercept_)
+    print("Coeficiente:", modelo.coef_[0])
+    print("R2:", r2)
+
+    plt.figure(figsize=(8, 6))
+    sns.scatterplot(x=temp[x_col], y=temp[y_col])
+    plt.plot(temp[x_col], pred, color="red")
+    plt.title(f"Regresión lineal: {y_col} ~ {x_col}")
+    plt.xlabel(x_col)
+    plt.ylabel(y_col)
+    plt.show()
+
+regresion_lineal(df, "Subyacente", "INPC")
+regresion_lineal(df, "Mercancias", "INPC")
+regresion_lineal(df, "Energeticos", "No_subyacente")
+regresion_lineal(df, "Servicios", "Subyacente")
+# =====================
+# 17. REGRESION LOGISTICA
+# =====================
+modelo_df = df[
+    [
+        "INPC_var_mensual",
+        "Subyacente_var_mensual",
+        "Mercancias_var_mensual",
+        "Servicios_var_mensual",
+        "No_subyacente_var_mensual",
+        "Agropecuarios_var_mensual",
+        "Energeticos_var_mensual",
+        "mes",
+        "inflacion_alta"
+    ]
+].dropna().copy()
+
+X = modelo_df.drop(columns=["inflacion_alta", "INPC_var_mensual"])
+y = modelo_df["inflacion_alta"]
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.25, random_state=42, stratify=y
+)
+
+pipeline = Pipeline([
+    ("scaler", StandardScaler()),
+    ("logit", LogisticRegression(max_iter=1000))
+])
+
+pipeline.fit(X_train, y_train)
+pred = pipeline.predict(X_test)
+
+print("\n=== REGRESIÓN LOGÍSTICA ===")
+print("Accuracy:", accuracy_score(y_test, pred))
+print("\nMatriz de confusión:")
+print(confusion_matrix(y_test, pred))
+print("\nReporte de clasificación:")
+print(classification_report(y_test, pred))
+
+coeficientes = pd.Series(
+    pipeline.named_steps["logit"].coef_[0],
+    index=X.columns
+).sort_values(key=np.abs, ascending=False)
+
+print("\nCoeficientes del modelo logístico:")
+print(coeficientes)
+
+plt.figure(figsize=(10, 5))
+coeficientes.sort_values().plot(kind="barh")
+plt.title("Importancia relativa de variables en regresión logística")
+plt.xlabel("Coeficiente")
+plt.show()
+# =====================
+# 18. HALLAZGOS CLAVE
+# =====================
+print("\n=== HALLAZGOS CLAVE ===")
+print("1. El INPC tiene una relación muy fuerte con el componente Subyacente.")
+print("2. Mercancías y Servicios también muestran asociaciones muy altas con el índice general.")
+print("3. Los componentes más volátiles son No subyacente, Agropecuarios y Energéticos.")
+print("4. Los outliers no se eliminan porque representan eventos económicos reales.")
+print("5. La variable binaria de inflación alta puede clasificarse con buen desempeño mediante regresión logística.")
+
+# =====================
+# 19. CONCLUSIONES FINALES
+# =====================
+conclusiones = """
+CONCLUSIONES
+
+1. El componente subyacente es el mejor explicador del comportamiento del INPC general.
+2. Los energéticos y agropecuarios introducen una volatilidad importante en la inflación mensual.
+3. Para una empresa, monitorear estas variables puede ayudar a anticipar ajustes de precios,
+   compras, presupuestos y promociones.
+4. El análisis confirma que los datos pueden apoyar decisiones de negocio y mejora de procesos.
+"""
+
+print(conclusiones)
