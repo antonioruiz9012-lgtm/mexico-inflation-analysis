@@ -1,0 +1,91 @@
+{
+  "months": 96,
+  "monthly_changes": 95,
+  "annual_changes": 84,
+  "monthly_peak": [
+    "2021-11",
+    1.1448499061101902
+  ],
+  "monthly_low": [
+    "2020-04",
+    -1.0136842696418902
+  ],
+  "monthly_last": [
+    "2025-12",
+    0.2783132952434375
+  ],
+  "annual_peak": [
+    "2022-09",
+    8.699749565885107
+  ],
+  "annual_low": [
+    "2020-04",
+    2.1481488636253765
+  ],
+  "annual_last": [
+    "2025-12",
+    3.6919441242778017
+  ],
+  "chronological": {
+    "threshold_pct": 0.4820066451401539,
+    "train": 71,
+    "test": 24,
+    "logistic": {
+      "correct": 24,
+      "matrix": [
+        [
+          20,
+          0
+        ],
+        [
+          0,
+          4
+        ]
+      ]
+    },
+    "majority": {
+      "correct": 20,
+      "matrix": [
+        [
+          20,
+          0
+        ],
+        [
+          4,
+          0
+        ]
+      ]
+    }
+  },
+  "historical": {
+    "threshold_pct": 0.3848517800576934,
+    "train": 71,
+    "test": 24,
+    "logistic": {
+      "correct": 22,
+      "matrix": [
+        [
+          11,
+          1
+        ],
+        [
+          1,
+          11
+        ]
+      ]
+    },
+    "majority": {
+      "correct": 12,
+      "matrix": [
+        [
+          12,
+          0
+        ],
+        [
+          12,
+          0
+        ]
+      ]
+    }
+  }
+}
